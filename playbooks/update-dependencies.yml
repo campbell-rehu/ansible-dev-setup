@@ -9,19 +9,32 @@
       apt:
         upgrade: yes
         update_cache: yes
+      when: ansible_facts['distribution'] == "Ubuntu"
+      tags: [packages]
+
     - name: update dotfiles
       shell:
         cmd: "cd {{ dotfiles_dir }} && git pull && ./setup.sh"
       args:
         executable: "{{ homebrew_dir }}/bin/fish"
+      tags: [dotfiles]
+
     - name: update brew and brew packages
-      homebrew:
+      community.general.homebrew:
         update_homebrew: true
         upgrade_all: true
+      tags: [homebrew]
+
     - name: update node
-      script: ../scripts/install-node.sh
+      shell:
+        cmd: "nvm install latest && set --universal nvm_default_version latest"
+      args:
+        executable: "{{ homebrew_dir }}/bin/fish"
+      tags: [node]
+
     - name: update fisher plugins
       shell:
         cmd: "fisher update"
       args:
         executable: "{{ homebrew_dir }}/bin/fish"
+      tags: [shell, fisher]

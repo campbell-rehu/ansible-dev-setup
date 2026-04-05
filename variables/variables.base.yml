@@ -1,0 +1,7 @@
+home_dir: /home/your_user
+dev_dir: /home/your_user/dev
+user: your_user
+homebrew_dir: /home/linuxbrew/.linuxbrew  # macOS: /opt/homebrew
+dotfiles_dir: /home/your_user/dev/dotfiles
+user_password: your_password  # used for become/sudo — consider using ansible-vault
+ssh_key_path: ~/.ssh/id_ed25519.pub  # local public key to copy to remote hosts

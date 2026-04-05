@@ -4,6 +4,15 @@
   vars_files:
     - ../variables/variables.yml
   tasks:
+    # --- SSH Key Setup ---
+    - name: copy SSH public key to remote host
+      authorized_key:
+        user: "{{ user }}"
+        key: "{{ lookup('file', ssh_key_path) }}"
+        state: present
+      tags: [ssh]
+
+    # --- System Packages ---
     - name: install apt deps
       become: true
       apt:
@@ -22,27 +31,15 @@
           - ca-certificates
         state: present
       when: ansible_facts['distribution'] == "Ubuntu"
+      tags: [packages]
 
     - name: setup locale
+      become: true
       locale_gen:
         name: en_NZ.UTF-8
         state: present
       when: ansible_facts['distribution'] == "Ubuntu"
-
-    - name: install brew
-      script: ../scripts/install-brew.sh
-      args:
-        creates: "{{ homebrew_dir }}/bin/brew"
-
-    - name: check PATH
-      shell:
-        cmd: echo $PATH
-      register: check_path
-
-    - name: install deps (macos)
-      shell:
-        cmd: "{{ homebrew_dir }}/brew install ripgrep gettext cmake unzip curl git make python3 vim"
-      when: ansible_facts['distribution'] == "MacOSX"
+      tags: [packages]
 
     - name: install build-essential deps for homebrew
       become: true
@@ -50,96 +47,181 @@
         name:
           - build-essential
       when: ansible_facts['distribution'] == "Ubuntu"
+      tags: [packages, homebrew]
+
+    # --- Homebrew ---
+    - name: install brew
+      script: ../scripts/install-brew.sh
+      args:
+        creates: "{{ homebrew_dir }}/bin/brew"
+      tags: [homebrew]
+
+    - name: install deps (macos)
+      community.general.homebrew:
+        name:
+          - ripgrep
+          - gettext
+          - cmake
+          - unzip
+          - curl
+          - git
+          - make
+          - python3
+          - vim
+        state: present
+      when: ansible_facts['distribution'] == "MacOSX"
+      tags: [packages]
 
     - name: install pip
       script: ../scripts/install-pip.sh
       args:
         creates: /usr/local/bin/pip
+      tags: [packages, python]
 
     - name: install homebrew packages
       community.general.homebrew:
-        name: fish,neovim,jesseduffield/lazygit/lazygit,zoxide,fzf
+        name:
+          - fish
+          - neovim
+          - jesseduffield/lazygit/lazygit
+          - zoxide
+          - fzf
+        state: present
+      tags: [homebrew]
 
-    - name: check ~/.bashrc file
-      shell:
-        cmd: cat {{ home_dir }}/.bashrc
-      register: check_bash_rc
+    # --- Rust ---
+    - name: check if cargo is installed
+      stat:
+        path: "{{ home_dir }}/.cargo/bin/cargo"
+      register: cargo_exists
+      tags: [rust]
 
     - name: install rust
       script: ../scripts/install-rust.sh
-      when: check_bash_rc.stdout.find('cargo') == -1
+      when: not cargo_exists.stat.exists
+      tags: [rust]
 
-    - name: check /etc/shells for fish
-      shell:
-        cmd: cat /etc/shells
-      register: get_shells
-
+    # --- Fish Shell ---
     - name: add fish to /etc/shells
       become: true
-      shell:
-        cmd: |
-          echo "{{ homebrew_dir }}/bin/fish" | sudo tee -a /etc/shells
-      when: get_shells.stdout.find('fish') == -1
+      lineinfile:
+        path: /etc/shells
+        line: "{{ homebrew_dir }}/bin/fish"
+        state: present
+      tags: [shell]
 
     - name: set default shell to fish
       become: true
       user:
         name: "{{ user }}"
         shell: "{{ homebrew_dir }}/bin/fish"
+      tags: [shell]
 
-    - name: add homebrew to the system-wide $PATH
+    - name: add homebrew to fish PATH
       shell:
         cmd: "fish_add_path {{ homebrew_dir }}/bin"
       args:
         executable: "{{ homebrew_dir }}/bin/fish"
-      when: check_path.stdout.find('brew') == -1
+      register: fish_add_path_result
+      changed_when: fish_add_path_result.rc == 0
+      tags: [shell, homebrew]
 
+    # --- Fisher & Plugins ---
     - name: check if fisher is installed
       stat:
-        path: "{{ home_dir }}/.config/fish/fish_plugins"
-      register: fisher_plugins
+        path: "{{ home_dir }}/.config/fish/functions/fisher.fish"
+      register: fisher_installed
+      tags: [shell, fisher]
 
     - name: install fisher
       shell:
         cmd: "curl -sL https://raw.githubusercontent.com/jorgebucaran/fisher/main/functions/fisher.fish | source && fisher install jorgebucaran/fisher"
       args:
         executable: "{{ homebrew_dir }}/bin/fish"
-      when: not fisher_plugins.stat.exists
+      when: not fisher_installed.stat.exists
+      tags: [shell, fisher]
+
+    - name: check installed fisher plugins
+      shell:
+        cmd: "fisher list"
+      args:
+        executable: "{{ homebrew_dir }}/bin/fish"
+      register: fisher_plugin_list
+      changed_when: false
+      tags: [shell, fisher]
 
     - name: install fisher plugins
       shell:
-        cmd: "fisher install edc/bass ilancosman/tide@v6 jorgebucaran/nvm.fish"
+        cmd: "fisher install {{ item }}"
       args:
         executable: "{{ homebrew_dir }}/bin/fish"
+      loop:
+        - edc/bass
+        - ilancosman/tide@v6
+        - jorgebucaran/nvm.fish
+      when: item.split('/')[1].split('@')[0] not in fisher_plugin_list.stdout
+      tags: [shell, fisher]
+
+    # --- Node.js ---
+    - name: check if node is installed
+      shell:
+        cmd: "command -v node"
+      args:
+        executable: "{{ homebrew_dir }}/bin/fish"
+      register: node_exists
+      changed_when: false
+      failed_when: false
+      tags: [node]
 
     - name: install node
       shell:
         cmd: "nvm install latest && set --universal nvm_default_version latest"
       args:
         executable: "{{ homebrew_dir }}/bin/fish"
+      when: node_exists.rc != 0
+      tags: [node]
+
+    # --- Dotfiles ---
+    - name: check if dotfiles are installed
+      stat:
+        path: "{{ dotfiles_dir }}"
+      register: dotfiles_exist
+      tags: [dotfiles]
 
     - name: install dotfiles
       script: ../scripts/install-dot-files.sh
+      when: not dotfiles_exist.stat.exists
+      tags: [dotfiles]
+
+    # --- Tide Prompt ---
+    - name: check if tide is configured
+      stat:
+        path: "{{ home_dir }}/.config/fish/functions/fish_prompt.fish"
+      register: tide_configured
+      tags: [shell, tide]
 
     - name: configure tide prompt
       shell:
         cmd: "tide configure --auto --style=Lean --prompt_colors='True color' --show_time=No --lean_prompt_height='One line' --prompt_spacing=Sparse --icons='Many icons' --transient=No"
       args:
         executable: "{{ homebrew_dir }}/bin/fish"
+      when: not tide_configured.stat.exists
+      tags: [shell, tide]
 
+    # --- Docker ---
     - name: check if docker is installed
       stat:
         path: /usr/bin/docker
       register: docker_ubuntu
-      when:
-        - ansible_facts['distribution'] == "Ubuntu"
+      when: ansible_facts['distribution'] == "Ubuntu"
+      tags: [docker]
 
     - name: check if docker is installed (macos)
       stat:
         path: /usr/local/bin/docker
       register: docker_macos
-      when:
-        - ansible_facts['distribution'] == "MacOSX"
+      when: ansible_facts['distribution'] == "MacOSX"
+      tags: [docker]
 
     - name: add docker apt repository
       become: true
@@ -147,6 +229,7 @@
       when:
         - ansible_facts['distribution'] == "Ubuntu"
         - not docker_ubuntu.stat.exists
+      tags: [docker]
 
     - name: install docker
       become: true
@@ -156,6 +239,7 @@
       when:
         - ansible_facts['distribution'] == "Ubuntu"
         - not docker_ubuntu.stat.exists
+      tags: [docker]
 
     - name: start docker daemon
       become: true
@@ -166,6 +250,7 @@
       when:
         - ansible_facts['distribution'] == "Ubuntu"
         - not docker_ubuntu.stat.exists
+      tags: [docker]
 
     - name: install docker (macos)
       community.general.homebrew:
@@ -174,12 +259,14 @@
       when:
         - ansible_facts['distribution'] == "MacOSX"
         - not docker_macos.stat.exists
+      tags: [docker]
 
     - name: create docker group
       become: true
       group:
         name: docker
         state: present
+      tags: [docker]
 
     - name: add user to docker group
       become: true
@@ -187,11 +274,13 @@
         name: "{{ user }}"
         groups: docker
         append: true
+      tags: [docker]
 
     - name: Reset connection so docker group is picked up.
       meta: reset_connection
+      tags: [docker]
 
     - name: verify docker command can run for the user
-      shell: test "$(docker ps | echo $status)" -eq 0
-      args:
-        executable: "{{ homebrew_dir }}/bin/fish"
+      command: docker ps
+      changed_when: false
+      tags: [docker]

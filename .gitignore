@@ -1,3 +1,4 @@
 variables/*
+!variables/variables.base.yml
 inventory/*
 playbooks/.venv
