@@ -1,76 +1,151 @@
 # Development Environment Setup Ansible Scripts
 
-Ansible playbooks for setting up new Ubuntu/macOS machines with my preferred development environment.
+Ansible playbooks for setting up new Ubuntu/macOS machines with my preferred development environment, and for keeping existing machines and their Docker containers up to date.
 
-## Requirements
+| I want to... | Command |
+| --- | --- |
+| Check that machines are reachable | `ansible all -m ping` |
+| Preview updates | `ansible-playbook playbooks/update.yml --check` |
+| Update everything | `ansible-playbook playbooks/update.yml` |
+| Update containers only | `ansible-playbook playbooks/update.yml --tags containers` |
+| Set up a new machine | `ansible-playbook playbooks/dev-setup.yml --limit <name> --ask-pass --ask-become-pass` |
 
-- Ansible 2.12+
-- `community.general` collection (`ansible-galaxy collection install community.general`)
-- `sshpass` (only needed for first-run bootstrap: `brew install hudochenkov/sshpass/sshpass`)
+Run all commands from the repo root, so that `ansible.cfg` is picked up. `<name>` is the machine's name in `inventory/hosts`, such as `pi`.
 
-## Setup
+## First-time setup (on the machine you run Ansible from)
 
-1. Copy the variables template and fill in your values:
+You need ansible-core 2.16+. `sshpass` is only needed for `--ask-pass` (`brew install hudochenkov/sshpass/sshpass`).
+
+1. Install the Ansible collections into this repo:
+   ```bash
+   ansible-galaxy collection install -r requirements.yml -p ./collections
+   ```
+
+2. Create your inventory, then add your machines to the groups that apply:
+   ```bash
+   cp inventory/hosts.example inventory/hosts
+   ```
+
+   | Group | What `update.yml` does |
+   | --- | --- |
+   | any | System packages |
+   | `docker` | Also updates containers |
+   | `dev` | Also updates Homebrew, dotfiles, Node.js and Fisher |
+
+3. For `dev-setup.yml` only, copy the variables template and fill in your values:
    ```bash
    cp variables/variables.base.yml variables/variables.yml
    ```
 
-2. Create an inventory file:
+4. Check the result:
    ```bash
-   mkdir -p inventory
-   cat > inventory/hosts <<EOF
-   [servers]
-   10.0.0.28
-
-   [servers:vars]
-   ansible_ssh_private_key_file=~/.ssh/id_ed25519
-   EOF
+   ansible-inventory --graph   # machines and their groups
+   ansible all -m ping         # can Ansible connect?
    ```
 
-## Usage
+`inventory/hosts`, `inventory/host_vars/` and `variables/variables.yml` are ignored by git.
 
-### First run (bootstrap)
+## Updating machines
 
-On a fresh machine where your SSH key isn't yet on the remote host, use `--ask-pass` to authenticate with a password. The playbook will copy your SSH public key (defined by `ssh_key_path` in variables) to the remote host's `authorized_keys`:
+Preview first, then run it:
 
 ```bash
-ansible-playbook -i inventory/hosts playbooks/dev-setup.yml --ask-pass --ask-become-pass
+ansible-playbook playbooks/update.yml --check --limit <name>
+ansible-playbook playbooks/update.yml --limit <name>
 ```
 
-After this, key-based SSH works and you can drop `--ask-pass` from future runs.
+`--check` changes nothing. It doesn't preview dotfiles, Node.js or Fisher updates, which show as skipped.
 
-### Subsequent runs
+### Choose which machines
 
 ```bash
-ansible-playbook -i inventory/hosts playbooks/dev-setup.yml --ask-become-pass
+ansible-playbook playbooks/update.yml                    # all machines
+ansible-playbook playbooks/update.yml --limit pi         # one machine
+ansible-playbook playbooks/update.yml --limit pi,nas     # several machines
+ansible-playbook playbooks/update.yml --limit docker     # one group
 ```
 
-### Run specific parts using tags
+### Choose what to update
 
 ```bash
-# Only set up Docker
-ansible-playbook -i inventory/hosts playbooks/dev-setup.yml --tags docker --ask-become-pass
+ansible-playbook playbooks/update.yml --tags packages
+ansible-playbook playbooks/update.yml --tags containers
+ansible-playbook playbooks/update.yml --tags homebrew,node
+ansible-playbook playbooks/update.yml --skip-tags containers
+```
 
-# Only set up shell (Fish, Fisher, Tide)
-ansible-playbook -i inventory/hosts playbooks/dev-setup.yml --tags shell --ask-become-pass
+Available tags: `packages`, `reboot`, `containers`, `homebrew`, `dotfiles`, `node`, `shell`, `fisher`
 
-# Only copy SSH keys
-ansible-playbook -i inventory/hosts playbooks/dev-setup.yml --tags ssh --ask-pass
+### Reboots
+
+The playbook tells you when a machine needs a reboot, but only reboots if you ask:
+
+```bash
+# Update, then reboot machines that need it
+ansible-playbook playbooks/update.yml -e allow_reboot=true
+
+# Only reboot machines that need it, without updating
+ansible-playbook playbooks/update.yml --tags reboot -e allow_reboot=true
+```
+
+### Containers
+
+1. Add the machine to the `docker` group in `inventory/hosts`.
+2. List its Compose project folders in `inventory/host_vars/<name>.yml`:
+   ```yaml
+   compose_projects:
+     - /opt/stacks/media
+     - /opt/stacks/monitoring
+   ```
+3. Run the update:
+   ```bash
+   ansible-playbook playbooks/update.yml --tags containers --limit <name>
+   ```
+
+Good to know:
+
+- The SSH user must be able to run `docker` without sudo.
+- Use absolute paths without a trailing slash. Projects started with custom `-p` or `-f` options aren't supported.
+- Listed projects are started if they are stopped.
+- Pinned image tags stay on that version until you edit the Compose file.
+- Running containers that aren't covered are reported, not updated.
+- Unused untagged images are removed afterwards.
+- If a project has containers that exit by design, set `compose_wait: false` in the same file. Other settings are in `playbooks/group_vars/all.yml`.
+
+## Setting up a new machine
+
+`dev-setup.yml` runs on **every** machine in the inventory unless you use `--limit`.
+
+```bash
+# First run: log in with a password. This copies your SSH public key
+# (ssh_key_path in variables.yml) to the machine.
+ansible-playbook playbooks/dev-setup.yml --limit <name> --ask-pass --ask-become-pass
+
+# Later runs use the SSH key
+ansible-playbook playbooks/dev-setup.yml --limit <name> --ask-become-pass
+
+# Run one part only
+ansible-playbook playbooks/dev-setup.yml --limit <name> --tags docker --ask-become-pass
+ansible-playbook playbooks/dev-setup.yml --limit <name> --tags ssh --ask-pass
 ```
 
 Available tags: `ssh`, `packages`, `homebrew`, `python`, `rust`, `shell`, `fisher`, `tide`, `node`, `dotfiles`, `docker`
 
-### Update dependencies
+## Troubleshooting
 
-```bash
-ansible-playbook -i inventory/hosts playbooks/update-dependencies.yml --ask-become-pass
-```
+| Problem | Fix |
+| --- | --- |
+| `Failed to import packaging`, or a warning about `packaging` | Install it into the Python shown by `ansible --version`: `<that python> -m pip install packaging` |
+| `Missing sudo password` | Add `--ask-become-pass` |
+| `UNREACHABLE` | Check the machine is on, and that its address and SSH key in `inventory/hosts` are right |
+| `couldn't resolve module/action 'community.docker...'` | Run the collection install from the setup steps, and run commands from the repo root |
+| Not sure why a task failed | Add `-v` (or `-vvv` for SSH detail) |
 
 ## Playbooks
 
 ### dev-setup.yml
 
-Sets up a complete development environment:
+Sets up a complete development environment. The system package and Docker install steps currently support Ubuntu and macOS; they are skipped on other systems, including Debian and Raspberry Pi OS.
 
 - Copies SSH public key to the remote host
 - Installs system packages (apt/homebrew)
@@ -81,12 +156,10 @@ Sets up a complete development environment:
 - Loads [dotfiles](https://github.com/campbell-rehu/dotfiles)
 - Installs and configures Docker
 
-### update-dependencies.yml
+### update.yml
 
-Updates all dev environment dependencies:
+Updates existing machines. Unreachable machines are skipped; a failed system or container update stops the run before it reaches more machines.
 
-- Updates apt packages
-- Updates dotfiles (git pull + setup)
-- Updates Homebrew and all Homebrew packages
-- Updates Node.js
-- Updates Fisher plugins
+- All machines: upgrades apt packages and reports if a reboot is needed (one machine at a time)
+- `docker` group: pulls images, recreates changed services and removes dangling images (one machine at a time)
+- `dev` group: updates dotfiles, Homebrew packages, Node.js and Fisher plugins, skipping tools that aren't installed

@@ -1,0 +1,17 @@
+# Copy to inventory/hosts. A machine can be in several groups.
+[servers]
+pi  ansible_host=10.0.0.28
+nas ansible_host=10.0.0.29 ansible_user=admin
+
+# Gets Homebrew, dotfiles, Node and Fisher updates.
+[dev]
+pi
+
+# Gets container updates. Also needs inventory/host_vars/<name>.yml, e.g.:
+#   compose_projects:
+#     - /opt/stacks/media
+[docker]
+nas
+
+[servers:vars]
+ansible_ssh_private_key_file=~/.ssh/id_ed25519
