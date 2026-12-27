@@ -29,6 +29,7 @@ You need ansible-core 2.16+. `sshpass` is only needed for `--ask-pass` (`brew in
    | Group | What `update.yml` does |
    | --- | --- |
    | any | System packages |
+   | `proxmox` | System packages with a full upgrade, and a separate reboot switch |
    | `docker` | Also updates containers |
    | `dev` | Also updates Homebrew, dotfiles, Node.js and Fisher |
 
@@ -86,6 +87,12 @@ ansible-playbook playbooks/update.yml -e allow_reboot=true
 
 # Only reboot machines that need it, without updating
 ansible-playbook playbooks/update.yml --tags reboot -e allow_reboot=true
+```
+
+Proxmox nodes need their own switch, because rebooting one also takes down its VMs and containers. Do them one at a time:
+
+```bash
+ansible-playbook playbooks/update.yml --limit pve1 --tags reboot -e allow_proxmox_reboot=true
 ```
 
 ### Containers

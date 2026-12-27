@@ -2,8 +2,13 @@
 homebrew_dir: "{{ '/opt/homebrew' if ansible_facts['os_family'] == 'Darwin' else '/home/linuxbrew/.linuxbrew' }}"
 dotfiles_dir: "{{ ansible_facts['user_dir'] }}/dev/dotfiles"
 
-# Reboot machines that need it after system updates.
+# apt upgrade mode: safe never removes packages, dist can.
+apt_upgrade: safe
+
+# Reboot machines that need it after system updates. Proxmox nodes have their
+# own switch because rebooting one also takes down its VMs and containers.
 allow_reboot: false
+allow_proxmox_reboot: false
 
 # Absolute paths of Compose project directories to update. Projects listed here
 # are started if they are stopped.

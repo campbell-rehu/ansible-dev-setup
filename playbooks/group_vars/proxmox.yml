@@ -1,0 +1,2 @@
+# Proxmox upgrades can add or replace packages, so they need a full upgrade.
+apt_upgrade: dist

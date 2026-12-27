@@ -11,11 +11,14 @@
 - name: update system packages
   hosts: all
   serial: 1
+  vars:
+    reboot_switch: "{{ 'allow_proxmox_reboot' if 'proxmox' in group_names else 'allow_reboot' }}"
+    may_reboot: "{{ lookup('vars', reboot_switch) | bool }}"
   tasks:
     - name: update apt packages
       become: true
       apt:
-        upgrade: safe
+        upgrade: "{{ apt_upgrade }}"
         update_cache: true
       when: ansible_facts['os_family'] == "Debian"
       tags: [packages]
@@ -40,18 +43,19 @@
 
     - name: report that a reboot is needed
       debug:
-        msg: "{{ inventory_hostname }} needs a reboot: {{ reboot_reason.stdout }}. Re-run with -e allow_reboot=true to do it."
+        msg: "{{ inventory_hostname }} needs a reboot: {{ reboot_reason.stdout }}. Re-run with -e {{ reboot_switch }}=true to do it."
       when:
         - reboot_reason.stdout | default('') | length > 0
-        - not allow_reboot | bool
+        - not may_reboot
       tags: [packages, reboot]
 
     - name: reboot
       become: true
       reboot:
+        reboot_timeout: 900
       when:
         - reboot_reason.stdout | default('') | length > 0
-        - allow_reboot | bool
+        - may_reboot
       tags: [packages, reboot]
 
 - name: update containers

@@ -3,6 +3,11 @@
 pi  ansible_host=10.0.0.28
 nas ansible_host=10.0.0.29 ansible_user=admin
 
+# Proxmox nodes: full apt upgrades, and rebooted only with
+# -e allow_proxmox_reboot=true.
+[proxmox]
+pve1 ansible_host=10.0.0.30 ansible_user=root
+
 # Gets Homebrew, dotfiles, Node and Fisher updates.
 [dev]
 pi
@@ -13,5 +18,5 @@ pi
 [docker]
 nas
 
-[servers:vars]
+[all:vars]
 ansible_ssh_private_key_file=~/.ssh/id_ed25519
