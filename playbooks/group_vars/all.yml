@@ -1,0 +1,15 @@
+# Defaults. Override per machine in inventory/host_vars/<name>.yml.
+homebrew_dir: "{{ '/opt/homebrew' if ansible_facts['os_family'] == 'Darwin' else '/home/linuxbrew/.linuxbrew' }}"
+dotfiles_dir: "{{ ansible_facts['user_dir'] }}/dev/dotfiles"
+
+# Reboot machines that need it after system updates.
+allow_reboot: false
+
+# Absolute paths of Compose project directories to update. Projects listed here
+# are started if they are stopped.
+compose_projects: []
+
+# Wait for services to be running/healthy. Set to false on machines whose
+# projects include one-shot containers that exit by design.
+compose_wait: true
+compose_wait_timeout: 300

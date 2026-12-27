@@ -1,0 +1,7 @@
+collections:
+  # 4.x is the newest series that supports ansible-core 2.15/2.16.
+  # 5.x needs ansible-core 2.17+.
+  - name: community.docker
+    version: ">=4.8.0,<5.0.0"
+  - name: community.general
+    version: ">=10.0.0,<11.0.0"

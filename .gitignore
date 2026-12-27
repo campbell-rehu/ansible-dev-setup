@@ -2,3 +2,5 @@ variables/*
 !variables/variables.base.yml
 inventory/*
 playbooks/.venv
+!inventory/hosts.example
+collections/

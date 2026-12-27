@@ -83,7 +83,7 @@
         name:
           - fish
           - neovim
-          - jesseduffield/lazygit/lazygit
+          - lazygit
           - zoxide
           - fzf
         state: present

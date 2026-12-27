@@ -1,0 +1,153 @@
+# Not serial, so a machine that is switched off is dropped here instead of
+# stopping the one-at-a-time plays below.
+- name: check which machines are reachable
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: connect
+      ping:
+      tags: [always]
+
+- name: update system packages
+  hosts: all
+  serial: 1
+  tasks:
+    - name: update apt packages
+      become: true
+      apt:
+        upgrade: safe
+        update_cache: true
+      when: ansible_facts['os_family'] == "Debian"
+      tags: [packages]
+
+    # Debian doesn't reliably create /var/run/reboot-required, so also compare
+    # the running kernel with the newest installed one of the same flavour.
+    - name: check if a reboot is needed
+      shell:
+        cmd: |
+          running=$(uname -r)
+          newest=$(ls /lib/modules | grep -e "-${running##*-}\$" | sort -V | tail -n 1)
+          if [ -e /var/run/reboot-required ]; then
+            echo "reboot-required is set"
+          elif [ -n "$newest" ] && [ "$newest" != "$running" ]; then
+            echo "running kernel $running, installed $newest"
+          fi
+      register: reboot_reason
+      changed_when: false
+      check_mode: false
+      when: ansible_facts['os_family'] == "Debian"
+      tags: [packages, reboot]
+
+    - name: report that a reboot is needed
+      debug:
+        msg: "{{ inventory_hostname }} needs a reboot: {{ reboot_reason.stdout }}. Re-run with -e allow_reboot=true to do it."
+      when:
+        - reboot_reason.stdout | default('') | length > 0
+        - not allow_reboot | bool
+      tags: [packages, reboot]
+
+    - name: reboot
+      become: true
+      reboot:
+      when:
+        - reboot_reason.stdout | default('') | length > 0
+        - allow_reboot | bool
+      tags: [packages, reboot]
+
+- name: update containers
+  hosts: docker
+  serial: 1
+  tags: [containers]
+  tasks:
+    - name: pull images
+      community.docker.docker_compose_v2_pull:
+        project_src: "{{ item }}"
+        ignore_buildable: true
+      loop: "{{ compose_projects }}"
+
+    - name: recreate services whose image or config changed
+      community.docker.docker_compose_v2:
+        project_src: "{{ item }}"
+        wait: "{{ compose_wait }}"
+        wait_timeout: "{{ compose_wait_timeout }}"
+      loop: "{{ compose_projects }}"
+
+    - name: remove dangling images
+      command: docker image prune --force
+      register: image_prune
+      changed_when: "'Total reclaimed space: 0B' not in image_prune.stdout"
+
+    - name: list running containers
+      command:
+        argv:
+          - docker
+          - ps
+          - --format
+          - !unsafe '{{.Label "com.docker.compose.project.working_dir"}}|{{.Names}}'
+      register: running_containers
+      changed_when: false
+      check_mode: false
+
+    - name: report containers this playbook does not update
+      debug:
+        msg: "Not in compose_projects: {{ item.split('|')[1] }} ({{ item.split('|')[0] or 'not a Compose project' }})"
+      loop: "{{ running_containers.stdout_lines }}"
+      when: item.split('|')[0] not in compose_projects
+
+# Last on purpose: if every dev machine fails here, Ansible ends the run.
+- name: update dev tools
+  hosts: dev
+  tasks:
+    - name: check which tools are installed
+      stat:
+        path: "{{ item.path }}"
+      loop:
+        - { name: brew, path: "{{ homebrew_dir }}/bin/brew" }
+        - { name: fish, path: "{{ homebrew_dir }}/bin/fish" }
+        - { name: dotfiles, path: "{{ dotfiles_dir }}/.git" }
+        - { name: nvm, path: "{{ ansible_facts['user_dir'] }}/.config/fish/functions/nvm.fish" }
+        - { name: fisher, path: "{{ ansible_facts['user_dir'] }}/.config/fish/functions/fisher.fish" }
+      loop_control:
+        label: "{{ item.name }}"
+      register: tool_stats
+      tags: [dotfiles, homebrew, node, shell, fisher]
+
+    - name: record installed tools
+      set_fact:
+        tools: "{{ tool_stats.results | selectattr('stat.exists') | map(attribute='item.name') | list }}"
+      tags: [dotfiles, homebrew, node, shell, fisher]
+
+    - name: update dotfiles
+      shell:
+        cmd: "git pull --ff-only && ./setup.sh"
+        chdir: "{{ dotfiles_dir }}"
+      args:
+        executable: "{{ homebrew_dir }}/bin/fish"
+      when: "'dotfiles' in tools and 'fish' in tools"
+      tags: [dotfiles]
+
+    - name: update brew and brew packages
+      community.general.homebrew:
+        path: "{{ homebrew_dir }}/bin"
+        update_homebrew: true
+        upgrade_all: true
+      when: "'brew' in tools"
+      tags: [homebrew]
+
+    - name: update node
+      shell:
+        cmd: "nvm install latest && set --universal nvm_default_version latest"
+      args:
+        executable: "{{ homebrew_dir }}/bin/fish"
+      register: node_update
+      changed_when: "'Installing Node' in node_update.stdout"
+      when: "'nvm' in tools and 'fish' in tools"
+      tags: [node]
+
+    - name: update fisher plugins
+      shell:
+        cmd: "fisher update"
+      args:
+        executable: "{{ homebrew_dir }}/bin/fish"
+      when: "'fisher' in tools and 'fish' in tools"
+      tags: [shell, fisher]
