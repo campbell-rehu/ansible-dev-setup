@@ -175,7 +175,8 @@
 
     - name: install node
       shell:
-        cmd: "nvm install latest && set --universal nvm_default_version latest"
+        # Not "latest": nvm.fish also matches alpha releases with that.
+        cmd: "nvm install lts && node --version && set --universal nvm_default_version $nvm_current_version"
       args:
         executable: "{{ homebrew_dir }}/bin/fish"
       when: node_exists.rc != 0

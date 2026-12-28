@@ -145,11 +145,12 @@
 
     - name: update node
       shell:
-        cmd: "nvm install latest && set --universal nvm_default_version latest"
+        # Not "latest": nvm.fish also matches alpha releases with that.
+        cmd: "nvm install lts && node --version && set --universal nvm_default_version $nvm_current_version"
       args:
         executable: "{{ homebrew_dir }}/bin/fish"
       register: node_update
-      changed_when: "'Installing Node' in node_update.stdout"
+      changed_when: "'Installing Node' in node_update.stdout + node_update.stderr"
       when: "'nvm' in tools and 'fish' in tools"
       tags: [node]
 
