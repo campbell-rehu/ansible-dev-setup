@@ -127,6 +127,11 @@
         chdir: "{{ dotfiles_dir }}"
       args:
         executable: "{{ homebrew_dir }}/bin/fish"
+      # Fail instead of waiting forever for a login or on a stalled connection.
+      environment:
+        GIT_TERMINAL_PROMPT: "0"
+        GIT_HTTP_LOW_SPEED_LIMIT: "1"
+        GIT_HTTP_LOW_SPEED_TIME: "60"
       when: "'dotfiles' in tools and 'fish' in tools"
       tags: [dotfiles]
 

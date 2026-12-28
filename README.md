@@ -146,6 +146,7 @@ Available tags: `ssh`, `packages`, `homebrew`, `python`, `rust`, `shell`, `fishe
 | `Missing sudo password` | Add `--ask-become-pass` |
 | `UNREACHABLE` | Check the machine is on, and that its address and SSH key in `inventory/hosts` are right |
 | `couldn't resolve module/action 'community.docker...'` | Run the collection install from the setup steps, and run commands from the repo root |
+| `could not read Username for 'https://github.com'` | The dotfiles repo is private and the machine has no GitHub login. Give it access, or add `--skip-tags dotfiles` |
 | Not sure why a task failed | Add `-v` (or `-vvv` for SSH detail) |
 
 ## Playbooks
