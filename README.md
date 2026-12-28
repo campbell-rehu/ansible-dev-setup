@@ -33,7 +33,7 @@ You need ansible-core 2.16+. `sshpass` is only needed for `--ask-pass` (`brew in
    | `docker` | Also updates containers |
    | `dev` | Also updates Homebrew, dotfiles, Node.js and Fisher |
 
-3. For `dev-setup.yml` only, copy the variables template and fill in your values:
+3. For `dev-setup.yml` only, copy the variables template and fill in your username, paths and SSH public key (no passwords go in this file):
    ```bash
    cp variables/variables.base.yml variables/variables.yml
    ```
@@ -168,5 +168,6 @@ Sets up a complete development environment. The system package and Docker instal
 Updates existing machines. Unreachable machines are skipped; a failed system or container update stops the run before it reaches more machines.
 
 - All machines: upgrades apt packages and reports if a reboot is needed (one machine at a time)
+- `proxmox` group: the same, but with a full upgrade (`apt_upgrade: dist`) and only rebooted with `allow_proxmox_reboot`
 - `docker` group: pulls images, recreates changed services and removes dangling images (one machine at a time)
 - `dev` group: updates dotfiles, Homebrew packages, Node.js and Fisher plugins, skipping tools that aren't installed
